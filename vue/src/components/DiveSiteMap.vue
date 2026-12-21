@@ -17,20 +17,11 @@
         :attribution="tiles.attribution"
         :options="{ crossOrigin: 'anonymous' }"
       />
-      <l-marker-cluster-group
-        :max-cluster-radius="80"
-        :zoom-to-bounds-on-click="true"
-        :remove-outside-visible-bounds="false"
-        :show-coverage-on-hover="true"
-        :chunked-loading="true"
-        :icon-create-function="iconCreateFunction"
-        :spiderfy-on-max-zoom="true"
-        v-if="props.sites.length > 0"
-      >
+      <marker-cluster-group v-if="props.sites.length > 0" :options="clusterOptions">
         <l-marker
           v-for="item in props.sites"
           :key="item.site.id"
-          :lat-lng="[item.site.latitude, item.site.longitude]"
+          :lat-lng="siteLatLngs.get(item.site.id)!"
           :icon="siteIcons.get(item.site.id)"
         >
           <l-popup>
@@ -41,7 +32,7 @@
             />
           </l-popup>
         </l-marker>
-      </l-marker-cluster-group>
+      </marker-cluster-group>
     </l-map>
   </div>
 </template>
@@ -50,7 +41,6 @@
 import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { LMap, LTileLayer, LMarker, LPopup } from '@vue-leaflet/vue-leaflet'
-import { LMarkerClusterGroup } from 'vue-leaflet-markercluster'
 import { divIcon } from 'leaflet'
 import { usePersistentMapView } from '@/composables/mapViewState'
 import { useThemeStore } from '@/stores/theme'
@@ -60,9 +50,8 @@ import type { User } from '@/lib/types/user'
 import { createDiveSiteIcon } from '@/lib/map/leafletIcon'
 import { mapTileLayer } from '@/lib/globals/mapTiles'
 import DiveSiteMapPopup from './DiveSiteMapPopup.vue'
+import MarkerClusterGroup from './map/MarkerClusterGroup.vue'
 import 'leaflet/dist/leaflet.css'
-import 'leaflet.markercluster/dist/MarkerCluster.css'
-import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
 
 interface Props {
   sites?: SiteWithDives[]
@@ -120,6 +109,18 @@ const siteIcons = computed(() => {
   return icons
 })
 
+// Stable arrays: a new one per render (each pan) makes l-marker reset a spread-out marker's position,
+// which folds its cluster back up under the popup being opened.
+const siteLatLngs = computed(
+  () =>
+    new Map(
+      props.sites.map(({ site }) => [
+        site.id,
+        [site.latitude, site.longitude] as [number, number],
+      ]),
+    ),
+)
+
 const mapCenter = computed<[number, number]>(
   () => props.center ?? [mapView.value.lat, mapView.value.lon],
 )
@@ -127,7 +128,7 @@ const mapZoom = computed(() => props.zoom ?? mapView.value.zoom)
 
 const tiles = computed(() => mapTileLayer(themeStore.theme))
 
-const iconCreateFunction = computed(() => (cluster: { getChildCount: () => number }) => {
+const createClusterIcon = (cluster: { getChildCount: () => number }) => {
   const count = cluster.getChildCount()
   // Gradient from dark blue (#0b58ab) to white for >50 sites
   const getClusterColor = (count: number) => {
@@ -146,7 +147,14 @@ const iconCreateFunction = computed(() => (cluster: { getChildCount: () => numbe
     iconSize: [36, 36],
     iconAnchor: [18, 18],
   })
-})
+}
+
+const clusterOptions = {
+  // Off-screen markers stay reachable by keyboard and screen readers.
+  removeOutsideVisibleBounds: false,
+  iconCreateFunction: createClusterIcon,
+  clusterLabel: (cluster: { getChildCount: () => number }) => `${cluster.getChildCount()} dive sites`,
+}
 
 const onMapUpdate = (center?: { lat: number; lng: number }, zoom?: number) => {
   setMapView({
