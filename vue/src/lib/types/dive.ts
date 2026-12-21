@@ -142,6 +142,8 @@ export type DiveProfile = {
   decoSettings?: DecoSettings | null
   /** Sections cut out of the profile, ascending - absent on staged imports and older payloads. */
   gaps?: TimeRange[]
+  /** Has a saved trim that can be undone from the stored original file (`.../trim/reset`). */
+  trimResettable?: boolean
 }
 
 /** What the trim UI keeps: [start, end] minus the cuts. */

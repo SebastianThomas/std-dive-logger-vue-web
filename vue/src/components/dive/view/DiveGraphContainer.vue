@@ -102,6 +102,17 @@
               >
                 <i class="fa-solid fa-scissors mr-1"></i>Trim profile
               </button>
+              <button
+                v-if="!readOnly && trimResetProfile"
+                type="button"
+                :disabled="trimProfileId !== null || trimResetBusy"
+                :aria-busy="trimResetBusy || undefined"
+                :title="TRIM_RESET_TITLE"
+                class="ml-2 px-3 py-1.5 text-xs rounded-full border bg-white/80 dark:bg-gray-800/80 hover:bg-white dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                @click="resetTrim"
+              >
+                <i class="fa-solid fa-rotate-left mr-1"></i>{{ trimResetBusy ? 'Resetting…' : 'Reset trim' }}
+              </button>
             </div>
           </div>
         </div>
@@ -132,6 +143,7 @@
             :extra-profile-metrics="extraProfileMetrics"
             :trim-profile-id="trimProfileId"
             :trim-busy="trimBusy"
+            trim-toolbar-inline
             @trim-confirmed="confirmTrimming"
             @trim-cancelled="cancelTrimming"
             @trim-profile-changed="startTrimmingProfile"
@@ -192,6 +204,18 @@
         @click="startTrimming"
       >
         <i class="fa-solid fa-scissors mr-1"></i>Trim profile
+      </button>
+      <button
+        v-if="!readOnly && trimResetProfile"
+        type="button"
+        :disabled="trimProfileId !== null || trimResetBusy"
+        :aria-busy="trimResetBusy || undefined"
+        :title="TRIM_RESET_TITLE"
+        class="px-3 py-1 text-xs rounded-full border whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+        :style="{ borderColor: 'rgba(209,213,219,0.8)' }"
+        @click="resetTrim"
+      >
+        <i class="fa-solid fa-rotate-left mr-1"></i>{{ trimResetBusy ? 'Resetting…' : 'Reset trim' }}
       </button>
     </div>
     <MetricsControlPanel
@@ -607,6 +631,33 @@ const emit = defineEmits<{
 const startTrimming = () => {
   const profile = props.profiles[selectedProfiles.value[0] ?? 0]
   if (profile) startTrimmingProfile(profile.id)
+}
+
+// The profile Trim acts on, when its saved trim can be undone from the stored original file.
+const trimResetProfile = computed(() => {
+  const profile = props.profiles[selectedProfiles.value[0] ?? 0]
+  return profile?.trimResettable ? profile : null
+})
+const trimResetBusy = ref(false)
+const TRIM_RESET_TITLE =
+  'Undo the saved trim and cuts - the whole recording is read again from the stored original file'
+
+const resetTrim = async () => {
+  const profile = trimResetProfile.value
+  if (!profile || trimResetBusy.value) return
+  trimResetBusy.value = true
+  try {
+    const res = await postWithToken<Dive>(
+      `/v1/dives/${props.diveId}/profiles/${profile.id}/trim/reset`,
+    )
+    toast.success('Trim undone - the whole profile is back')
+    emit('profile-trimmed', res.data)
+  } catch (err) {
+    console.error('Failed to reset trim', err)
+    toast.error(`Failed to reset trim: ${extractErrorDetail(err)}`, { duration: 8000 })
+  } finally {
+    trimResetBusy.value = false
+  }
 }
 
 const confirmTrimming = async (range: { profileId: number } & TrimSelection) => {

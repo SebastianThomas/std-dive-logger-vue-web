@@ -1,149 +1,181 @@
 <template>
-  <div ref="container" class="w-full h-full relative">
-    <button
-      v-if="isZoomed"
-      class="absolute bottom-2 right-2 z-10 px-2 py-1 text-xs bg-white/80 dark:bg-gray-800/80 hover:bg-white dark:hover:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded shadow"
-      @click="resetZoom"
-    >
-      Reset Zoom
-    </button>
-
-    <DiveGraphTooltip
-      ref="tooltipRef"
-      :data="tooltip"
-      :time="tooltipTime"
-      :left="tooltipLeft"
-      :top="tooltipTop"
-      :selected-profiles="props.selectedProfiles"
-      :hovered-metric="hoveredMetric"
-    />
-    <div
-      v-if="showZoomHint"
-      class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black/75 text-white px-4 py-2 rounded-lg text-sm font-medium pointer-events-none z-20"
-    >
-      Ctrl+Scroll • 2-finger pinch to zoom
-    </div>
-
-    <!-- Trim mode: drag the two handles on the chart, then confirm or cancel. -->
+  <div class="w-full h-full flex flex-col relative">
+    <!-- Trim mode: a toolbar never over the chart. Floats above it (over whatever sits there, so
+         the page doesn't shift under the pointer), or in the layout when there's no room above. -->
     <div
       v-if="trimRange"
-      class="absolute top-2 left-2 z-20 bg-white dark:bg-gray-800 shadow-lg rounded-lg p-3 text-xs w-56 border border-gray-300 dark:border-gray-600"
+      ref="trimToolbar"
+      class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-2 py-1.5 text-xs"
+      :class="
+        props.trimToolbarInline ? 'shrink-0 mb-2' : 'absolute inset-x-0 bottom-full mb-2 z-30 shadow-lg'
+      "
     >
-      <div
-        class="font-semibold flex items-center gap-1.5 flex-wrap"
-        :class="{ 'mb-2': !trimPanelCollapsed }"
-      >
-        <!-- Collapsed, the panel leaves most of a small chart (and every handle) free to drag. -->
-        <button
-          type="button"
-          class="w-6 h-6 -m-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
-          :aria-expanded="!trimPanelCollapsed"
-          :aria-label="trimPanelCollapsed ? 'Show trim details' : 'Hide trim details'"
-          :title="trimPanelCollapsed ? 'Show trim details' : 'Hide trim details'"
-          @click="trimPanelCollapsed = !trimPanelCollapsed"
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span class="font-semibold flex items-center gap-1.5">
+          <i class="fa-solid fa-scissors text-sky-600 dark:text-sky-400"></i>
+          Trimming profile {{ trimProfileIndex + 1 }}
+          <span v-if="props.profiles.length > 1" class="flex items-center gap-1">
+            <button
+              v-for="(p, idx) in props.profiles"
+              :key="p.id"
+              type="button"
+              :disabled="!visibleMask[idx]"
+              :title="`Trim profile ${idx + 1}`"
+              @click="$emit('trimProfileChanged', p.id)"
+              :class="[
+                'w-6 h-6 rounded text-[10px] font-normal leading-none flex items-center justify-center border transition-colors',
+                !visibleMask[idx]
+                  ? 'opacity-40 cursor-not-allowed border-gray-300 dark:border-gray-600'
+                  : idx === trimProfileIndex
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-600',
+              ]"
+            >
+              {{ idx + 1 }}
+            </button>
+          </span>
+        </span>
+
+        <span
+          class="inline-flex rounded border border-gray-300 dark:border-gray-600 overflow-hidden"
+          role="radiogroup"
+          aria-label="What dragging across the graph does"
         >
-          <i
-            class="fa-solid text-[10px]"
-            :class="trimPanelCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'"
-          ></i>
-        </button>
-        <span>Trimming profile {{ trimProfileIndex + 1 }}</span>
-        <span v-if="props.profiles.length > 1" class="flex items-center gap-1 ml-auto">
           <button
-            v-for="(p, idx) in props.profiles"
-            :key="p.id"
+            v-for="m in TRIM_DRAG_MODES"
+            :key="m.value"
             type="button"
-            :disabled="!visibleMask[idx]"
-            :title="`Trim profile ${idx + 1}`"
-            @click="$emit('trimProfileChanged', p.id)"
+            role="radio"
+            :aria-checked="trimDragMode === m.value"
+            :title="m.title"
             :class="[
-              'w-5 h-5 rounded text-[10px] font-normal leading-none flex items-center justify-center border transition-colors',
-              !visibleMask[idx]
-                ? 'opacity-40 cursor-not-allowed border-gray-300 dark:border-gray-600'
-                : idx === trimProfileIndex
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-600',
+              'px-2 py-1 leading-none',
+              trimDragMode === m.value
+                ? m.value === 'remove'
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-emerald-600 text-white'
+                : 'hover:bg-gray-100 dark:hover:bg-gray-700',
             ]"
+            @click="trimDragMode = m.value"
           >
-            {{ idx + 1 }}
+            {{ m.label }}
+          </button>
+        </span>
+
+        <span v-if="trimStats" class="tabular-nums opacity-80">
+          {{ Math.round(trimStats.bottomTimeSeconds / 60) }} min ·
+          max {{ trimStats.maxDepth.toFixed(1) }} m · avg {{ trimStats.averageDepth.toFixed(1) }} m
+          · {{ trimStats.measurementCount }}/{{ trimProfileTotalCount }} pts
+        </span>
+        <span v-else class="text-red-600 dark:text-red-400">No data left in this range.</span>
+
+        <span class="flex items-center gap-2 ml-auto">
+          <button
+            type="button"
+            class="px-2 py-1 rounded text-sky-700 hover:bg-gray-100 dark:text-sky-400 dark:hover:bg-gray-700"
+            title="Cut out the longest surface stretch inside the kept range (e.g. a surface interval)"
+            @click="addCut"
+          >
+            Auto-cut
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            :disabled="!trimHistory.length"
+            title="Undo the last change"
+            @click="undoTrimChange"
+          >
+            <i class="fa-solid fa-rotate-left"></i><span class="sr-only">Undo</span>
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+            title="Keep the whole profile again (nothing trimmed)"
+            @click="resetTrimSelection"
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1 rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700"
+            @click="cancelTrim"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            :disabled="!trimStats || trimBusy"
+            :aria-busy="trimBusy || undefined"
+            class="px-2 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+            @click="confirmTrim"
+          >
+            <LoadingSpinner v-if="trimBusy" size="xs" />
+            {{ trimBusy ? 'Trimming…' : 'Trim' }}
           </button>
         </span>
       </div>
-      <p v-if="trimPanelCollapsed" class="mt-1 opacity-70 tabular-nums">
-        <template v-if="trimStats">
-          {{ Math.round(trimStats.bottomTimeSeconds / 60) }} min kept<template v-if="trimCuts.length">
-            · {{ trimCuts.length }} cut{{ trimCuts.length > 1 ? 's' : '' }}</template
-          >
-        </template>
-        <template v-else>No data in this range</template>
-      </p>
-      <template v-else-if="trimStats">
-        <div class="flex justify-between">
-          <span class="opacity-70">Max depth</span>
-          <span>{{ trimStats.maxDepth.toFixed(1) }} m</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="opacity-70">Avg depth</span>
-          <span>{{ trimStats.averageDepth.toFixed(1) }} m</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="opacity-70">Bottom time</span>
-          <span>{{ Math.round(trimStats.bottomTimeSeconds / 60) }} min</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="opacity-70">Points kept</span>
-          <span>{{ trimStats.measurementCount }} / {{ trimProfileTotalCount }}</span>
-        </div>
-      </template>
-      <p v-else class="text-red-600 dark:text-red-400 my-1">
-        This range has no data - drag the handles apart.
-      </p>
-      <ul v-if="trimCuts.length && !trimPanelCollapsed" class="mt-2 space-y-0.5">
-        <li v-for="(cut, i) in trimCuts" :key="i" class="flex items-center gap-1.5">
-          <span class="inline-block w-2 h-2 rounded-sm bg-amber-500 shrink-0"></span>
-          <span class="tabular-nums">
-            Cut {{ i + 1 }}: {{ formatElapsedTime(cut.start, graphStart) }}–{{
-              formatElapsedTime(cut.end, graphStart)
-            }}
-          </span>
+
+      <div
+        v-if="trimCuts.length"
+        class="mt-1.5 flex flex-wrap items-center gap-1.5"
+        aria-label="Cut sections"
+      >
+        <span
+          v-for="(cut, i) in trimCuts"
+          :key="i"
+          class="inline-flex items-center gap-1 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 pl-1.5 tabular-nums"
+        >
+          Cut {{ formatElapsedTime(cut.start, graphStart) }}–{{
+            formatElapsedTime(cut.end, graphStart)
+          }}
           <button
             type="button"
-            class="ml-auto w-6 h-6 -my-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+            class="w-6 h-6 rounded hover:bg-amber-200 dark:hover:bg-amber-800"
             :title="`Remove cut ${i + 1}`"
             :aria-label="`Remove cut ${i + 1}`"
             @click="removeCut(i)"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
-        </li>
-      </ul>
+        </span>
+      </div>
+
+      <p class="mt-1 opacity-60" :class="{ 'text-red-600 dark:text-red-400 opacity-100': trimMessage }">
+        <template v-if="trimMessage">{{ trimMessage }}</template>
+        <template v-else-if="trimDragMode === 'remove'">
+          Drag across the graph to remove a section - from either end to trim it, in the middle
+          to cut it out. Drag the coloured lines to fine-tune.
+        </template>
+        <template v-else>
+          Drag across the graph over the part to keep. Drag the coloured lines to fine-tune.
+        </template>
+        <template v-if="isZoomed && !trimMessage"> Shift+drag pans.</template>
+      </p>
+    </div>
+
+    <div ref="container" class="flex-1 min-h-0 w-full relative">
       <button
-        v-if="!trimPanelCollapsed"
-        type="button"
-        class="mt-2 text-sky-700 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300"
-        title="Remove a section from inside the profile, e.g. a surface interval"
-        @click="addCut"
+        v-if="isZoomed"
+        class="absolute bottom-2 right-2 z-10 px-2 py-1 text-xs bg-white/80 dark:bg-gray-800/80 hover:bg-white dark:hover:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded shadow"
+        @click="resetZoom"
       >
-        <i class="fa-solid fa-scissors mr-1"></i>Cut a section
+        Reset Zoom
       </button>
-      <div class="flex justify-end gap-2" :class="trimPanelCollapsed ? 'mt-2' : 'mt-3'">
-        <button
-          type="button"
-          class="px-2 py-1 rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700"
-          @click="cancelTrim"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="!trimStats || trimBusy"
-          :aria-busy="trimBusy || undefined"
-          class="px-2 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
-          @click="confirmTrim"
-        >
-          <LoadingSpinner v-if="trimBusy" size="xs" />
-          {{ trimBusy ? 'Trimming…' : 'Trim' }}
-        </button>
+
+      <DiveGraphTooltip
+        ref="tooltipRef"
+        :data="tooltip"
+        :time="tooltipTime"
+        :left="tooltipLeft"
+        :top="tooltipTop"
+        :selected-profiles="props.selectedProfiles"
+        :hovered-metric="hoveredMetric"
+      />
+      <div
+        v-if="showZoomHint"
+        class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black/75 text-white px-4 py-2 rounded-lg text-sm font-medium pointer-events-none z-20"
+      >
+        Ctrl+Scroll • 2-finger pinch to zoom
       </div>
     </div>
   </div>
@@ -236,6 +268,7 @@ import { detectTrimSuggestion } from '@/lib/graph/trimSuggestion'
 import { computeRangeStats } from '@/lib/graph/rangeStats'
 import { nearestSampleTime } from '@/lib/graph/snapToSample'
 import { suggestCut, withGapBreaks } from '@/lib/graph/profileCuts'
+import { applyTrimDrag, type TrimDragMode } from '@/lib/graph/trimSelection'
 import { splitByTimeGap, medianSampleIntervalMs } from '@/lib/graph/lineSegments'
 
 type Props = {
@@ -290,6 +323,9 @@ type Props = {
   trimBusy?: boolean
   /** Where trim mode starts instead of the suggestion, e.g. a staged import's earlier trim. */
   trimInitial?: TrimSelection | null
+  /** Trim toolbar in the layout above the chart (shrinking it) instead of floating over the
+   * content above - for a container that clips overflow, e.g. the fullscreen view. */
+  trimToolbarInline?: boolean
 }
 
 const props = defineProps<Props>()
@@ -431,7 +467,15 @@ const { getWithToken } = useApi()
 const trimRange = ref<{ start: number; end: number } | null>(null)
 // Sections to cut from inside the kept range (see lib/graph/profileCuts.ts).
 const trimCuts = ref<TimeRange[]>([])
-const trimPanelCollapsed = ref(false)
+// What a drag across the plot does, plus an undo stack and the last rejected drag's reason.
+const trimDragMode = ref<TrimDragMode>('remove')
+const TRIM_DRAG_MODES: { value: TrimDragMode; label: string; title: string }[] = [
+  { value: 'remove', label: 'Remove', title: 'Dragging across the graph removes that section' },
+  { value: 'keep', label: 'Keep', title: 'Dragging across the graph keeps only that section' },
+]
+const trimHistory = ref<TrimSelection[]>([])
+const trimMessage = ref<string | null>(null)
+const trimToolbar = shallowRef<HTMLElement | null>(null)
 const graphStart = computed(() =>
   props.profiles.length ? Math.min(...props.profiles.map((p) => p.start)) : 0,
 )
@@ -465,11 +509,14 @@ watch(
     if (id == null || !trimProfile.value) {
       trimRange.value = null
       trimCuts.value = []
+      onTrimSelectCancel()
+      applyTrimInteractionStyle()
       renderTrimOverlay()
       return
     }
     const profile = trimProfile.value
-    trimPanelCollapsed.value = false
+    trimHistory.value = []
+    trimMessage.value = null
     if (props.trimInitial) {
       trimRange.value = { start: props.trimInitial.start, end: props.trimInitial.end }
       trimCuts.value = props.trimInitial.cuts.map((c) => ({ ...c }))
@@ -482,7 +529,10 @@ watch(
       }
       trimCuts.value = []
     }
+    applyTrimInteractionStyle()
     renderTrimOverlay()
+    // The floating toolbar sits above the chart - scroll it into view if that's off-screen.
+    nextTick(() => trimToolbar.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   },
 )
 
@@ -500,10 +550,42 @@ function confirmTrim() {
   })
 }
 
+function currentTrimSelection(): TrimSelection | null {
+  const range = trimRange.value
+  return range ? { ...range, cuts: trimCuts.value.map((c) => ({ ...c })) } : null
+}
+
+// Snapshot before every change, so Undo walks back one drag/cut at a time.
+function pushTrimHistory() {
+  const snapshot = currentTrimSelection()
+  if (snapshot) trimHistory.value.push(snapshot)
+  trimMessage.value = null
+}
+
+function setTrimSelection(selection: TrimSelection) {
+  trimRange.value = { start: selection.start, end: selection.end }
+  trimCuts.value = selection.cuts.map((c) => ({ ...c }))
+  renderTrimOverlay()
+}
+
+function undoTrimChange() {
+  const previous = trimHistory.value.pop()
+  trimMessage.value = null
+  if (previous) setTrimSelection(previous)
+}
+
+function resetTrimSelection() {
+  const profile = trimProfile.value
+  if (!profile) return
+  pushTrimHistory()
+  setTrimSelection({ start: profile.start, end: profile.end, cuts: [] })
+}
+
 function addCut() {
   const profile = trimProfile.value
   const range = trimRange.value
   if (!profile || !range) return
+  pushTrimHistory()
   const cut = suggestCut(profile, range.start, range.end)
   trimCuts.value.push({
     start: Math.max(cut.start, range.start),
@@ -513,6 +595,7 @@ function addCut() {
 }
 
 function removeCut(index: number) {
+  pushTrimHistory()
   trimCuts.value.splice(index, 1)
   renderTrimOverlay()
 }
@@ -880,10 +963,6 @@ function initSvg() {
   // Gas-switch markers, drawn the same way - see renderGasSwitches().
   gasSwitchesLayer.value = g.append('g').attr('class', 'gas-switches').attr('clip-path', clipPathUrl)
 
-  // Trim-mode shaded cut regions + drag handles - above everything else so the handles are
-  // always grabbable regardless of what's drawn underneath.
-  trimOverlayLayer.value = g.append('g').attr('class', 'trim-overlay').attr('clip-path', clipPathUrl)
-
   // Hover overlay
   // Vertical crosshair line
   crosshairLine.value = g
@@ -916,6 +995,16 @@ function initSvg() {
     // onDocumentTouchStart), a vertical drag is left to scroll the page.
     .on('touchstart', onTouchStartD3)
     .on('touchmove', onTouchMoveD3)
+    // Trim mode: dragging across the plot selects a section (see onTrimSelectStart).
+    .on('pointerdown', onTrimSelectStart)
+    .on('pointermove', onTrimSelectMove)
+    .on('pointerup', onTrimSelectEnd)
+    .on('pointercancel', onTrimSelectCancel)
+
+  // Trim-mode shading, live selection and drag handles - above the hover overlay so the handles
+  // stay grabbable; everything but the handles' grab areas ignores the pointer.
+  trimOverlayLayer.value = g.append('g').attr('class', 'trim-overlay').attr('clip-path', clipPathUrl)
+  applyTrimInteractionStyle()
 
   // Zoom & pan on the SVG (X-axis only, requires Ctrl on desktop, or 2-finger pinch on touch)
   let touchDistance = 0
@@ -944,10 +1033,14 @@ function initSvg() {
         return true
       }
       // Touch: only a pinch (or a pan once zoomed in) - a single finger on an unzoomed chart
-      // must still scroll the page, which d3-zoom's own touchmove handling would block.
+      // must still scroll the page, which d3-zoom's own touchmove handling would block. In trim
+      // mode a single finger selects instead.
       if (event.type.startsWith('touch')) {
-        return (event as TouchEvent).touches.length >= 2 || isZoomed.value
+        const touches = (event as TouchEvent).touches.length
+        return touches >= 2 || (isZoomed.value && !trimRange.value)
       }
+      // Trim mode: a plain drag selects, Shift+drag pans.
+      if (trimRange.value && event.type === 'mousedown' && !event.shiftKey) return false
       // Block double-click zoom and allow regular pan
       return !event.button && event.type !== 'dblclick'
     })
@@ -993,6 +1086,7 @@ function initSvg() {
   if (svgSel.value) {
     svgSel.value.on('touchstart', (event: TouchEvent) => {
       if (event.touches.length === 2) {
+        onTrimSelectCancel()
         // Calculate initial distance between two fingers
         const touch1 = event.touches[0]!
         const touch2 = event.touches[1]!
@@ -1392,6 +1486,8 @@ const trimHandleClass = (k: TrimHandleKey): string =>
   k.cut === null ? `trim-handle-${k.side}` : `trim-cut-${k.cut}-${k.side}`
 const TRIM_HANDLE_GRAB_WIDTH = 16
 const TRIM_MIN_GAP_MS = 1000
+// Slate rather than black: black shading disappears on the dark-mode chart background.
+const TRIM_SHADE_COLOR = '#64748b'
 
 // Shaded regions for whatever's currently outside the trim selection or inside a cut, plus a
 // draggable handle at each of their edges. No-op (clears any stale ones) when not in trim mode.
@@ -1411,16 +1507,16 @@ function renderTrimOverlay() {
     .attr('class', 'trim-shade-lead')
     .attr('y', 0)
     .attr('height', h)
-    .attr('fill', '#000')
-    .attr('fill-opacity', 0.35)
+    .attr('fill', TRIM_SHADE_COLOR)
+    .attr('fill-opacity', 0.45)
     .style('pointer-events', 'none')
   trimOverlayLayer.value
     .append('rect')
     .attr('class', 'trim-shade-tail')
     .attr('y', 0)
     .attr('height', h)
-    .attr('fill', '#000')
-    .attr('fill-opacity', 0.35)
+    .attr('fill', TRIM_SHADE_COLOR)
+    .attr('fill-opacity', 0.45)
     .style('pointer-events', 'none')
 
   trimCuts.value.forEach((_, i) => {
@@ -1456,7 +1552,10 @@ function renderTrimOverlay() {
         drag<SVGRectElement, unknown>()
           // Stops the chart's own pan/zoom drag (bound higher up on the svg) from also firing
           // for the same gesture.
-          .on('start', (event: { sourceEvent?: Event }) => event.sourceEvent?.stopPropagation())
+          .on('start', (event: { sourceEvent?: Event }) => {
+            event.sourceEvent?.stopPropagation()
+            pushTrimHistory()
+          })
           .on('drag', (event: { x: number }) => {
             const range = trimRange.value
             if (!range || !timeScale.value) return
@@ -1544,6 +1643,153 @@ function updateTrimOverlayPositions() {
     positionHandle({ cut: i, side: 'start' }, cut.start)
     positionHandle({ cut: i, side: 'end' }, cut.end)
   })
+}
+
+// Drag-to-select in trim mode, on the hover overlay with pointer events. Touch: the svg gets
+// touch-action pan-y, so a vertical swipe still scrolls the page (the browser cancels the
+// pointer) and only a sideways one selects.
+type TrimSelectGesture = {
+  pointerId: number
+  pointerType: string
+  fromX: number
+  fromY: number
+  toX: number
+  active: boolean
+}
+let trimSelect: TrimSelectGesture | null = null
+const TRIM_SELECT_MIN_PX = 4
+// A drag starting/ending this close to a kept edge (or beyond it) trims that end, not a cut.
+const TRIM_EDGE_TOLERANCE_PX = 10
+
+function applyTrimInteractionStyle() {
+  if (trimRange.value !== null) {
+    svgSel.value?.style('touch-action', 'pan-y').style('user-select', 'none')
+    hoverOverlay.value?.style('cursor', 'crosshair')
+  } else {
+    svgSel.value?.style('touch-action', null).style('user-select', null)
+    hoverOverlay.value?.style('cursor', null)
+  }
+}
+
+function onTrimSelectStart(event: PointerEvent) {
+  if (!trimRange.value || !trimProfile.value || props.trimBusy) return
+  if (!event.isPrimary) {
+    onTrimSelectCancel()
+    return
+  }
+  if (
+    event.pointerType === 'mouse' &&
+    (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey)
+  ) {
+    return
+  }
+  const [x, y] = pointerInG(event)
+  trimSelect = {
+    pointerId: event.pointerId,
+    pointerType: event.pointerType,
+    fromX: x,
+    fromY: y,
+    toX: x,
+    active: false,
+  }
+  const target = event.currentTarget as Element | null
+  if (event.pointerType === 'mouse') target?.setPointerCapture?.(event.pointerId)
+}
+
+function onTrimSelectMove(event: PointerEvent) {
+  const gesture = trimSelect
+  if (!gesture || event.pointerId !== gesture.pointerId) return
+  const [x, y] = pointerInG(event)
+  gesture.toX = x
+  if (!gesture.active) {
+    const dx = Math.abs(x - gesture.fromX)
+    const dy = Math.abs(y - gesture.fromY)
+    if (dx < TRIM_SELECT_MIN_PX) return
+    if (gesture.pointerType !== 'mouse' && dy > dx) {
+      trimSelect = null
+      return
+    }
+    gesture.active = true
+  }
+  drawTrimSelection(gesture)
+}
+
+function onTrimSelectEnd(event: PointerEvent) {
+  const gesture = trimSelect
+  if (!gesture || event.pointerId !== gesture.pointerId) return
+  trimSelect = null
+  clearTrimSelectionRect()
+  if (gesture.active) applyTrimSelectGesture(gesture)
+}
+
+function onTrimSelectCancel() {
+  trimSelect = null
+  clearTrimSelectionRect()
+}
+
+function drawTrimSelection(gesture: TrimSelectGesture) {
+  const layer = trimOverlayLayer.value
+  if (!layer) return
+  const clampX = (x: number) => Math.min(Math.max(x, 0), innerWidth.value)
+  const left = clampX(Math.min(gesture.fromX, gesture.toX))
+  const right = clampX(Math.max(gesture.fromX, gesture.toX))
+  const color = trimDragMode.value === 'remove' ? '#e11d48' : '#059669'
+  let rect = layer.select<SVGRectElement>('rect.trim-selection')
+  if (rect.empty()) {
+    rect = layer
+      .append('rect')
+      .attr('class', 'trim-selection')
+      .attr('y', 0)
+      .attr('stroke-width', 1)
+      .attr('stroke-dasharray', '4,2')
+      .style('pointer-events', 'none')
+  }
+  rect
+    .attr('x', left)
+    .attr('width', right - left)
+    .attr('height', innerHeight.value)
+    .attr('fill', color)
+    .attr('fill-opacity', 0.2)
+    .attr('stroke', color)
+}
+
+function clearTrimSelectionRect() {
+  trimOverlayLayer.value?.select('rect.trim-selection').remove()
+}
+
+function applyTrimSelectGesture(gesture: TrimSelectGesture) {
+  const profile = trimProfile.value
+  const current = currentTrimSelection()
+  const scale = timeScale.value
+  if (!profile || !current || !scale) return
+  const { toReal, toVirtual } = timeMapper.value
+  const minX = Math.max(0, Math.min(gesture.fromX, gesture.toX))
+  const maxX = Math.min(innerWidth.value, Math.max(gesture.fromX, gesture.toX))
+  const timeAt = (x: number) => nearestSampleTime(profile, toReal(scale.invert(x)))
+  // Edges in pixels (the time axis may compress gaps): close enough to a kept edge reaches it.
+  const reachesStart = minX <= scale(toVirtual(current.start)) + TRIM_EDGE_TOLERANCE_PX
+  const reachesEnd = maxX >= scale(toVirtual(current.end)) - TRIM_EDGE_TOLERANCE_PX
+  const span =
+    trimDragMode.value === 'remove'
+      ? {
+          start: reachesStart ? profile.start : timeAt(minX),
+          end: reachesEnd ? profile.end : timeAt(maxX),
+        }
+      : { start: timeAt(minX), end: timeAt(maxX) }
+  const result = applyTrimDrag(
+    current,
+    span,
+    trimDragMode.value,
+    { start: profile.start, end: profile.end },
+    0,
+    TRIM_MIN_GAP_MS,
+  )
+  if (!result.ok) {
+    trimMessage.value = result.reason
+    return
+  }
+  pushTrimHistory()
+  setTrimSelection(result.selection)
 }
 
 // Recolors the axis tick sitting exactly at the 1.6 bar guideline (added via

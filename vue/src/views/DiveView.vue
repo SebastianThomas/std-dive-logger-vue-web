@@ -248,37 +248,73 @@
                right-now" gauge some dive computers also label "Surface GF" throughout the dive. -->
           <InfoCardRow
             v-if="
-              cnsCoverage?.startValue != null ||
-              cnsCoverage?.endValue != null ||
-              otuCoverage?.endValue != null ||
+              cnsEntries.length > 0 ||
+              otuEntries.length > 0 ||
+              calculatedOtu ||
               showGf99Start ||
               profilesWithSurfacingGf.length ||
               maxTtsEntries.length > 0 ||
               summary?.maxTimeToSurface !== undefined
             "
           >
-            <!-- CNS Information -->
+            <!-- CNS: one row per computer when several report it. Each has its own model and
+                 residual load, so their figures can differ a lot and aren't mixed. -->
             <InfoCard
-              v-if="cnsCoverage && (cnsCoverage.startValue != null || cnsCoverage.endValue != null)"
+              v-if="cnsEntries.length > 1"
               title="CNS (%)"
-              :warning="coverageNote(cnsCoverage)"
+              :warning="oxygenLoadNote(cnsEntries)"
             >
-              <div v-if="cnsCoverage.startValue != null" class="flex items-center gap-2">
-                <span>Start:</span>
-                <span class="font-semibold">{{ cnsCoverage.startValue.toFixed(0) }}</span>
+              <div
+                v-for="entry in cnsEntries"
+                :key="entry.key"
+                class="flex items-center justify-between gap-3"
+              >
+                <span>{{ computerName(entry.computer) }}</span>
+                <span class="font-semibold whitespace-nowrap">{{ formatCnsRange(entry) }}</span>
               </div>
-              <div v-if="cnsCoverage.endValue != null" class="flex items-center gap-2">
+            </InfoCard>
+            <InfoCard
+              v-else-if="cnsEntries[0]"
+              title="CNS (%)"
+              :warning="oxygenLoadNote(cnsEntries)"
+            >
+              <div v-if="cnsEntries[0].startCns != null" class="flex items-center gap-2">
+                <span>Start:</span>
+                <span class="font-semibold">{{ cnsEntries[0].startCns.toFixed(0) }}</span>
+              </div>
+              <div v-if="cnsEntries[0].endCns != null" class="flex items-center gap-2">
                 <span>End:</span>
-                <span class="font-semibold">{{ cnsCoverage.endValue.toFixed(0) }}</span>
+                <span class="font-semibold">{{ cnsEntries[0].endCns.toFixed(0) }}</span>
               </div>
             </InfoCard>
 
-            <!-- OTU Information -->
+            <!-- OTU: as reported, else calculated from the logged PO2 (Shearwater and Divesoft
+                 export none). Hidden when there is neither. -->
             <InfoCard
-              v-if="otuCoverage?.endValue != null"
+              v-if="otuEntries.length > 1"
               title="OTUs"
-              :value="`${otuCoverage.endValue.toFixed(0)}`"
-              :warning="coverageNote(otuCoverage)"
+              :warning="oxygenLoadNote(otuEntries)"
+            >
+              <div
+                v-for="entry in otuEntries"
+                :key="entry.key"
+                class="flex items-center justify-between gap-3"
+              >
+                <span>{{ computerName(entry.computer) }}</span>
+                <span class="font-semibold">{{ entry.otu!.toFixed(0) }}</span>
+              </div>
+            </InfoCard>
+            <InfoCard
+              v-else-if="otuEntries[0]"
+              title="OTUs"
+              :value="otuEntries[0].otu!.toFixed(0)"
+              :warning="oxygenLoadNote(otuEntries)"
+            />
+            <InfoCard
+              v-else-if="calculatedOtu"
+              title="OTUs (calculated)"
+              :value="calculatedOtu.otu.toFixed(0)"
+              :warning="oxygenLoadNote([calculatedOtu])"
             />
 
             <!-- GF99 at the start of the dive. -->
@@ -799,6 +835,8 @@ import ConsumptionPhaseList from '@/components/dive/ConsumptionPhaseList.vue'
 import type {
   Dive,
   DiveComputer,
+  DiveProfile,
+  DiveProfileSummary,
   DecoSettings,
 } from '@/lib/types/dive'
 import {
@@ -820,6 +858,11 @@ import {
   maxTtsByComputer,
   withDeviceReportedOxygenLoad,
 } from '@/lib/dive/profileMetrics'
+import {
+  calculateDiveOtu,
+  oxygenLoadByComputer,
+  type ComputerOxygenLoad,
+} from '@/lib/dive/oxygenLoad'
 import { detectTrimSuggestion } from '@/lib/graph/trimSuggestion'
 import TagBadge from '@/components/dive/TagBadge.vue'
 import type { User } from '@/lib/types/user'
@@ -934,26 +977,39 @@ const profileList = computed(() => dive.value?.profiles ?? [])
 const nonGaugeProfiles = computed(() => profileList.value.filter((p) => !isGaugeModeProfile(p)))
 // CNS / OTU fall back to each computer's own dive-level report (Suunto logs them only there).
 const oxygenLoadProfiles = computed(() => profileList.value.map(withDeviceReportedOxygenLoad))
-const cnsCoverage = computed(() =>
-  dive.value
-    ? metricCoverage(
-        oxygenLoadProfiles.value,
-        (s) => s.startCNS,
-        (s) => s.endCNS,
-        dive.value,
-      )
-    : null,
+const isCcrDive = computed(
+  () => !!(dive.value?.configuration?.ccrUnit || dive.value?.configuration?.secondaryCcrUnit),
 )
-const otuCoverage = computed(() =>
-  dive.value
-    ? metricCoverage(
-        oxygenLoadProfiles.value,
-        (s) => s.o2Toxicity,
-        (s) => s.o2Toxicity,
-        dive.value,
-      )
-    : null,
+const oxygenLoads = computed(() => oxygenLoadByComputer(oxygenLoadProfiles.value))
+const cnsEntries = computed(() =>
+  oxygenLoads.value.filter((e) => e.startCns != null || e.endCns != null),
 )
+const otuEntries = computed(() => oxygenLoads.value.filter((e) => e.otu != null))
+const calculatedOtu = computed(() => {
+  if (isManualDive.value || otuEntries.value.length > 0) return null
+  const result = calculateDiveOtu(nonGaugeProfiles.value, isCcrDive.value)
+  return result && result.otu >= 0.5 ? result : null
+})
+
+const computerName = (computer?: DiveComputer) => computer?.customIdentifier ?? 'Unknown computer'
+
+function formatCnsRange({ startCns, endCns }: ComputerOxygenLoad): string {
+  if (startCns != null && endCns != null) return `${startCns.toFixed(0)} → ${endCns.toFixed(0)}`
+  return (endCns ?? startCns)!.toFixed(0)
+}
+
+/** Coverage warning for a card's computers, naming the computer when the card lists several. */
+function oxygenLoadNote(entries: { profiles: DiveProfile[]; computer?: DiveComputer }[]) {
+  const current = dive.value
+  if (!current) return null
+  const notes = entries.flatMap(({ profiles, computer }) => {
+    const span = (s: DiveProfileSummary) => s.start
+    const note = coverageNote(metricCoverage(profiles, span, span, current))
+    if (!note) return []
+    return [entries.length > 1 ? `${computerName(computer)}: ${note}` : note]
+  })
+  return notes.length > 0 ? notes.join(' ') : null
+}
 const gf99StartCoverage = computed(() =>
   dive.value
     ? metricCoverage(
@@ -1092,8 +1148,7 @@ const uniqueComputers = computed(() => {
 const allGases = computed<GasListEntry[]>(() => {
   const currentDive = dive.value
   if (!currentDive?.profiles) return []
-  const isCcr = !!(currentDive.configuration?.ccrUnit || currentDive.configuration?.secondaryCcrUnit)
-  return computeGasList(currentDive.profiles, isCcr)
+  return computeGasList(currentDive.profiles, isCcrDive.value)
 })
 
 const showGasDetails = computed(() => allGases.value.length <= 3)

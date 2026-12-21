@@ -60,7 +60,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { toast } from 'vue-sonner'
 import { useApi } from '@/composables/useApi'
 import { useAutocomplete } from '@/composables/useAutocomplete'
@@ -81,8 +81,31 @@ const { getWithToken, postWithToken } = useApi()
 
 const selectedIds = computed(() => new Set(props.modelValue.map((t) => t.id)))
 
+// Every tag the user can pick, most-used first - loaded up front so suggestions appear with the
+// first keystroke. Null until loaded (or if that failed): the server is asked instead.
+const allTags = ref<TagDefinition[] | null>(null)
+onMounted(async () => {
+  try {
+    allTags.value = (await getWithToken<TagDefinition[]>('/v1/tags')).data ?? null
+  } catch (e) {
+    console.warn('Could not preload tags', e)
+  }
+})
+
+/** Unselected tags containing `query`, those starting with it first. */
+const matchLoadedTags = (query: string): TagDefinition[] | null => {
+  if (!allTags.value) return null
+  const q = query.toLowerCase()
+  const matches = allTags.value.filter(
+    (t) => !selectedIds.value.has(t.id) && t.name.toLowerCase().includes(q),
+  )
+  const startsWith = (t: TagDefinition) => t.name.toLowerCase().startsWith(q)
+  return [...matches.filter(startsWith), ...matches.filter((t) => !startsWith(t))]
+}
+
 const ac = useAutocomplete<TagDefinition>({
   cacheKey: 'tags',
+  local: matchLoadedTags,
   fetch: async (q) => {
     const res = await getWithToken<TagDefinition[]>(`/v1/tags?query=${encodeURIComponent(q)}`)
     return (res.data ?? []).filter((t) => !selectedIds.value.has(t.id))
@@ -119,6 +142,7 @@ const createAndSelect = async () => {
   creating.value = true
   try {
     const res = await postWithToken<TagDefinition>(`/v1/tags?name=${encodeURIComponent(name)}`)
+    allTags.value?.push(res.data)
     selectTag(res.data)
   } catch (e) {
     console.error('Failed to create tag', e)
