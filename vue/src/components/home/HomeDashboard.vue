@@ -3,18 +3,30 @@
 
   <div v-else-if="home" class="space-y-3 md:space-y-4">
     <!-- Greeting + CTA -->
-    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-7 gap-y-1">
       <h1 class="text-xl md:text-2xl font-bold text-white">
-        Welcome back, {{ home.userName }}
+        Welcome back, {{ home.userName }}<!-- Zero-width, so the brief refresh never moves the page.
+     --><span
+          v-if="cachedAt && updating && !isOffline"
+          class="relative inline-block w-0 text-xs font-normal text-white/80"
+          role="status"
+          data-test="updating-indicator"
+          ><i
+            class="fa-solid fa-rotate-right fa-spin absolute bottom-0 left-2"
+            title="Updating…"
+            aria-hidden="true"
+          ></i
+          ><span class="sr-only">Updating…</span></span
+        >
       </h1>
-      <span v-if="cachedAt" class="text-xs text-white/80" data-test="cached-chip">
-        <template v-if="updating && !isOffline">
-          <i class="fa-solid fa-rotate-right fa-spin mr-1" aria-hidden="true"></i>Updating…
-        </template>
-        <template v-else>
-          <i class="fa-solid fa-plug-circle-xmark mr-1" aria-hidden="true"></i>Offline · as of
-          {{ cachedAt }}
-        </template>
+      <!-- Phones: its own row below the button, so it doesn't push the button down. -->
+      <span
+        v-if="cachedAt && (!updating || isOffline)"
+        class="order-last basis-full text-xs text-white/80 sm:order-none sm:basis-auto"
+        data-test="cached-chip"
+      >
+        <i class="fa-solid fa-plug-circle-xmark mr-1" aria-hidden="true"></i>Offline · as of
+        {{ cachedAt }}
       </span>
       <RouterLink
         v-if="!readOnly"

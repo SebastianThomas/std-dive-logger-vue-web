@@ -13,7 +13,7 @@
         </button>
         <button
           type="button"
-          class="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+          class="sm:min-w-28 px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors"
           @click="loadCcrUnits"
           :disabled="loading"
         >
@@ -22,7 +22,7 @@
       </div>
     </div>
 
-    <p v-if="loading" class="text-sm text-gray-600 dark:text-gray-400">Loading CCR units...</p>
+    <p v-if="loading && !ccrUnits.length" class="text-sm text-gray-600 dark:text-gray-400">Loading CCR units...</p>
     <p v-else-if="ccrUnits.length === 0" class="text-sm text-gray-600 dark:text-gray-400">
       No CCR units found. Create one to get started.
     </p>

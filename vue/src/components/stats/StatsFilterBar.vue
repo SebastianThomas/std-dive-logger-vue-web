@@ -11,16 +11,18 @@
       />
     </div>
 
-    <!-- Tag filter -->
-    <div v-if="availableTags.length">
+    <!-- Tag filter: one scrolling line on phones, its line kept free while the tags load -->
+    <div v-if="!optionsLoaded || availableTags.length">
       <h3 class="text-sm font-semibold mb-2 text-gray-600 dark:text-gray-300">Tags</h3>
-      <div class="flex flex-wrap gap-2">
+      <div
+        class="flex min-h-5.5 gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible"
+      >
         <button
           v-for="tag in availableTags"
           :key="tag.id"
           type="button"
           :class="[
-            'px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors',
+            'shrink-0 whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors',
             selectedTagIds.has(tag.id)
               ? 'bg-purple-600 text-white border-purple-600'
               : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-500 hover:border-purple-400 hover:text-purple-700 dark:hover:text-purple-300',
@@ -225,6 +227,7 @@ watch(
   { deep: true },
 )
 
+const optionsLoaded = ref(false)
 const loadFilterOptions = async () => {
   try {
     const [tagsRes, sitesRes, suitsRes, ccrUnitsRes] = await Promise.all([
@@ -239,6 +242,8 @@ const loadFilterOptions = async () => {
     availableCcrUnits.value = ccrUnitsRes.data.result ?? []
   } catch (err) {
     console.error('Failed to load stats filter options', err)
+  } finally {
+    optionsLoaded.value = true
   }
 }
 

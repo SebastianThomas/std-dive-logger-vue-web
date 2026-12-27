@@ -393,8 +393,13 @@
           <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">
             Dives carrying <strong>all</strong> selected tags
           </p>
-          <div v-if="tagFilterLoading" class="text-gray-400 text-sm">Loading…</div>
-          <div v-else-if="tagFilterStats">
+          <div v-if="tagFilterLoading && !tagFilterStats" class="text-gray-400 text-sm">Loading…</div>
+          <div
+            v-else-if="tagFilterStats"
+            class="transition-opacity"
+            :class="{ 'opacity-60': tagFilterLoading }"
+            :aria-busy="tagFilterLoading"
+          >
             <p
               v-if="tagFilterStats.diveCount === 0"
               class="text-gray-400 italic text-sm"

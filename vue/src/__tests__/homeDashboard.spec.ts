@@ -237,6 +237,24 @@ describe('HomeDashboard', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('shows the refresh of a cached copy inside the heading, not as a row of its own', async () => {
+    const offline = useOfflineStore()
+    offline.owner = { userId: 7, name: 'Sam', lastOnlineAt: Date.now() }
+    offline.home = { userId: 7, savedAt: Date.now() - 60_000, data: payload }
+    let respond!: (value: { data: typeof payload }) => void
+    getWithToken.mockReturnValue(new Promise((resolve) => (respond = resolve)))
+    const w = await mountDashboard()
+
+    // Regression guard: as a sibling of the button it wrapped on phones and pushed that down.
+    expect(w.find('h1 [data-test="updating-indicator"]').exists()).toBe(true)
+    expect(w.find('[data-test="cached-chip"]').exists()).toBe(false)
+
+    respond({ data: payload })
+    await flushPromises()
+    expect(w.find('[data-test="updating-indicator"]').exists()).toBe(false)
+    expect(w.find('[data-test="cached-chip"]').exists()).toBe(false)
+  })
+
   it('overlays a pushed snapshot onto the offline copy', async () => {
     const offline = useOfflineStore()
     offline.owner = { userId: 7, name: 'Sam', lastOnlineAt: Date.now() }

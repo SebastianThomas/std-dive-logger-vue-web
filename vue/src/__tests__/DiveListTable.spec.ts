@@ -117,3 +117,17 @@ describe('DiveListTable row navigation', () => {
     expect(wrapper.emitted('row-click')).toBeUndefined()
   })
 })
+
+describe('DiveListTable loading', () => {
+  it('keeps the current rows without an extra loading row while refetching', async () => {
+    const wrapper = await mountTable({ isLoading: true })
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('Loading...')
+    expect(wrapper.find('ul').attributes('aria-busy')).toBe('true')
+  })
+
+  it('shows the loading row when there is nothing to show yet', async () => {
+    const wrapper = await mountTable({ isLoading: true, dives: [] })
+    expect(wrapper.text()).toContain('Loading...')
+  })
+})

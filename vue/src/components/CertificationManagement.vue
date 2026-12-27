@@ -12,7 +12,7 @@
       </button>
     </div>
 
-    <p v-if="loading" class="text-sm text-gray-600 dark:text-gray-400">Loading certifications...</p>
+    <p v-if="loading && !certifications.length" class="text-sm text-gray-600 dark:text-gray-400">Loading certifications...</p>
     <p v-else-if="certifications.length === 0" class="text-sm text-gray-600 dark:text-gray-400">
       No certifications yet.
     </p>

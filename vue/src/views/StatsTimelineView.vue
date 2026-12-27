@@ -61,15 +61,17 @@
           </div>
         </div>
 
-        <div v-if="loading" class="text-center py-16 text-gray-500 dark:text-gray-400">
-          Loading...
-        </div>
-        <div v-else-if="error" class="text-center py-16 text-red-500">{{ error }}</div>
-        <div v-else-if="!series?.points.length" class="text-center py-16 text-gray-400 italic">
-          No dives match the current filters.
-        </div>
-        <div v-else class="relative h-100">
+        <!-- One fixed height for every state, so a filter change doesn't collapse the card. -->
+        <div class="relative h-100">
+          <p v-if="loading" class="text-center py-16 text-gray-500 dark:text-gray-400">
+            Loading...
+          </p>
+          <p v-else-if="error" class="text-center py-16 text-red-500">{{ error }}</p>
+          <p v-else-if="!series?.points.length" class="text-center py-16 text-gray-400 italic">
+            No dives match the current filters.
+          </p>
           <StatsTimelineChart
+            v-else
             :series="series"
             :granularity="granularity"
             :selected-metrics="selectedMetricsList"

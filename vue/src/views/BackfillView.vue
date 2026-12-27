@@ -20,7 +20,7 @@
       <ReprocessConflictList />
 
       <!-- Loading -->
-      <div v-if="isLoading" class="text-gray-500">Loading…</div>
+      <div v-if="isLoading && !queue.length" class="text-gray-500">Loading…</div>
 
       <!-- All caught up -->
       <div

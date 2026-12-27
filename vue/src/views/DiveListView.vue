@@ -5,10 +5,10 @@
     >
       <!-- Header -->
       <div class="flex items-center justify-between flex-wrap gap-4">
-        <div class="flex items-center gap-3 flex-wrap">
+        <div class="flex min-h-8 items-center gap-3 flex-wrap">
           <h1 class="text-xl md:text-2xl font-bold">Dive List</h1>
           <span
-            v-if="!isLoading && totalElements > 0"
+            v-if="totalElements > 0"
             class="px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-sm border border-gray-200 dark:border-gray-600"
           >
             {{ totalElements }} {{ totalElements === 1 ? 'dive' : 'dives' }}
@@ -77,10 +77,12 @@
         </button>
       </div>
 
-      <!-- Tag filter panel -->
-      <div v-if="availableTags.length" class="space-y-1">
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-xs font-medium text-gray-500 dark:text-gray-400 shrink-0">
+      <!-- Tag filter panel: one scrolling line on phones, its line kept free while the tags load -->
+      <div v-if="!tagsLoaded || availableTags.length" class="space-y-1">
+        <div
+          class="flex min-h-6 items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible"
+        >
+          <span class="-order-1 sm:order-none text-xs font-medium text-gray-500 dark:text-gray-400 shrink-0">
             Filter by tag:
           </span>
           <button
@@ -88,7 +90,7 @@
             :key="tag.id"
             type="button"
             :class="[
-              'px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors',
+              'shrink-0 whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors',
               selectedTagIds.has(tag.id)
                 ? 'bg-purple-600 text-white border-purple-600'
                 : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-500 hover:border-purple-400 hover:text-purple-700 dark:hover:text-purple-300',
@@ -100,7 +102,7 @@
           <button
             v-if="selectedTagIds.size"
             @click="clearTagFilter"
-            class="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 underline ml-1"
+            class="-order-1 shrink-0 sm:order-none text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 underline sm:ml-1"
           >
             Clear
           </button>
@@ -220,7 +222,7 @@
         :current-page="currentPage"
         :total-pages="totalPages"
         :page-size="pageSize"
-        :total-elements="isLoading ? undefined : totalElements"
+        :total-elements="isLoading && !totalElements ? undefined : totalElements"
         @update:page="goToPage"
       />
 
@@ -249,7 +251,7 @@
         :current-page="currentPage"
         :total-pages="totalPages"
         :page-size="pageSize"
-        :total-elements="isLoading ? undefined : totalElements"
+        :total-elements="isLoading && !totalElements ? undefined : totalElements"
         @update:page="goToPage"
       />
     </div>
@@ -431,6 +433,7 @@ const clearTimeOfDay = () => {
 
 // Multi-tag filter: initialise from URL (supports legacy single ?tagId= and new ?tagIds=1&tagIds=2)
 const availableTags = ref<TagDefinition[]>([])
+const tagsLoaded = ref(false)
 const initTagIds = (): Set<number> => {
   const single = route.query.tagId ? Number(route.query.tagId) : null
   const multi = Array.isArray(route.query.tagIds)
@@ -475,6 +478,8 @@ const fetchAvailableTags = async () => {
     availableTags.value = res.data ?? []
   } catch (err) {
     console.error('Failed to fetch tags', err)
+  } finally {
+    tagsLoaded.value = true
   }
 }
 

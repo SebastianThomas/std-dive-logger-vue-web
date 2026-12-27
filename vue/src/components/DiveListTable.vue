@@ -30,6 +30,8 @@
     </div>
     <ul
       class="border border-gray-300 dark:border-gray-600 rounded-lg overflow-hidden bg-white divide-y divide-gray-200 dark:divide-gray-700"
+      :class="refreshingClass"
+      :aria-busy="isLoading"
     >
       <li
         v-for="dive in dives"
@@ -89,10 +91,14 @@
       <li v-if="!dives.length && !isLoading" class="px-3 py-4 text-center text-gray-500">
         {{ status || 'No dives found' }}
       </li>
-      <li v-if="isLoading" class="px-3 py-4 text-center text-gray-500">Loading...</li>
+      <li v-if="isLoading && !dives.length" class="px-3 py-4 text-center text-gray-500">Loading...</li>
     </ul>
   </div>
-  <div class="hidden sm:block overflow-x-auto border rounded-lg">
+  <div
+    class="hidden sm:block overflow-x-auto border rounded-lg"
+    :class="refreshingClass"
+    :aria-busy="isLoading"
+  >
     <!-- table-fixed: column widths come from the header cells, so the Name column takes all the
          leftover space and every other column stays predictably narrow (content truncates). -->
     <table class="w-full min-w-[56rem] table-fixed border-collapse text-sm">
@@ -233,7 +239,7 @@
             {{ status || 'No dives found' }}
           </td>
         </tr>
-        <tr v-if="isLoading">
+        <tr v-if="isLoading && !dives.length">
           <td
             :colspan="columns.length + 1"
             class="border border-gray-400 px-3 py-4 text-center text-gray-500"
@@ -303,6 +309,12 @@ const emit = defineEmits<{
   sort: [serverCol: SortColumn | null]
   'preview-regenerated': [dive: DiveWithoutProfiles]
 }>()
+
+// A refetch (page, sort, filter) dims the current rows in place until the new ones arrive.
+const refreshingClass = computed(() => [
+  'transition-opacity',
+  props.isLoading && props.dives.length ? 'opacity-60' : '',
+])
 
 const sortableColumns = computed(() => props.columns.filter((c) => c.sortable && c.serverCol))
 
